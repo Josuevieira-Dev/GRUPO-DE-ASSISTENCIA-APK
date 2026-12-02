@@ -1,0 +1,16 @@
+{
+  "name": "Gestão Grupo de Assistência",
+  "short_name": "Grupo Assistência",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#102f50",
+  "icons": [
+    {
+      "src": "logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
