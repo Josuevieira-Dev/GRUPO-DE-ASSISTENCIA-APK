@@ -11,6 +11,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.view.WindowManager
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -20,6 +21,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(16, 47, 80)
         window.navigationBarColor = android.graphics.Color.rgb(16, 47, 80)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         webView = WebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -29,6 +31,13 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.textZoom = 100
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
             settings.allowFileAccess = true
             settings.allowContentAccess = false
             settings.setSupportMultipleWindows(false)
@@ -40,7 +49,9 @@ class MainActivity : Activity() {
         if (savedInstanceState == null) {
             webView.loadUrl("file:///android_asset/index.html")
         } else {
-            webView.restoreState(savedInstanceState)
+            if (webView.restoreState(savedInstanceState) == null) {
+                webView.loadUrl("file:///android_asset/index.html")
+            }
         }
     }
 
