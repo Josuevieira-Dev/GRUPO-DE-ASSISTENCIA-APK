@@ -1,0 +1,34 @@
+GESTÃO GRUPO DE ASSISTÊNCIA — PROJETO ANDROID NATIVO
+
+O que está incluído:
+- Projeto Android Studio com WebView nativa, ícone de inicialização padrão e tela cheia.
+- Aplicação HTML incluída dentro do APK: funciona sem internet.
+- Armazenamento local persistente do WebView (os dados ficam neste aparelho).
+- Impressão/geração de relatórios usando o serviço de impressão do Android.
+- Identificador do aplicativo: br.com.grupoassistencia.app
+- Versão: 1.0.0 | Android mínimo: 6.0 (API 23)
+
+COMO GERAR O APK
+1. Instale o Android Studio em um computador.
+2. Extraia este ZIP.
+3. Abra a pasta GrupoAssistenciaAndroid no Android Studio.
+4. Aguarde a sincronização do Gradle e a instalação dos componentes Android solicitados.
+5. No menu Build, escolha Build Bundle(s) / APK(s) > Build APK(s).
+6. O APK de teste será gerado em:
+   app/build/outputs/apk/debug/app-debug.apk
+7. Transfira esse APK para o Android, autorize a instalação deste arquivo/origem e instale.
+
+PARA GERAR APK DE DISTRIBUIÇÃO
+Use Build > Generate Signed Bundle / APK e crie/guarde uma chave de assinatura.
+Não perca a chave: ela será necessária para atualizar o aplicativo instalado.
+
+ACESSO DE DEMONSTRAÇÃO
+Usuário: admin
+Senha: assistencia123
+
+ATENÇÃO — DADOS E SEGURANÇA
+- Os registros são gravados localmente neste aparelho; não sincronizam automaticamente entre celulares.
+- Desinstalar o aplicativo ou limpar os dados do app pode apagar os registros.
+- O código original informa que as senhas e dados são armazenados localmente sem autenticação de servidor nem criptografia de produção.
+- Troque as credenciais de demonstração e faça backup antes de uso real.
+- A logo citada no HTML original não veio entre os arquivos enviados; por isso, os espaços da logo foram retirados para evitar imagens quebradas.
