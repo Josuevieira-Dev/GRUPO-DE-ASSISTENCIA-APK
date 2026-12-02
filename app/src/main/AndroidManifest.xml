@@ -3,6 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="Gestão Grupo de Assistência"
+        android:icon="@drawable/app_logo"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity
