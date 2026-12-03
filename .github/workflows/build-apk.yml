@@ -64,6 +64,20 @@ jobs:
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/assets/index.html
 
+      - name: Validate JavaScript before packaging
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("app/src/main/assets/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S|re.I)
+          if not scripts:
+              raise SystemExit("Nenhum script JavaScript encontrado.")
+          Path("/tmp/app-inline.js").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/app-inline.js
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
