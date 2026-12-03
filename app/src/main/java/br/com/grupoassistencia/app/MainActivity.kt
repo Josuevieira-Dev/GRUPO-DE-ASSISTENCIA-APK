@@ -12,6 +12,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.print.PageRange
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -84,9 +85,9 @@ class MainActivity : Activity() {
                                         pdfFile,
                                         ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_READ_WRITE
                                     )
-                                    adapter.onWrite(arrayOf(PrintDocumentAdapter.PageRange.ALL_PAGES), descriptor, CancellationSignal(),
+                                    adapter.onWrite(arrayOf(PageRange.ALL_PAGES), descriptor, CancellationSignal(),
                                         object : PrintDocumentAdapter.WriteResultCallback() {
-                                            override fun onWriteFinished(pages: Array<PrintDocumentAdapter.PageRange>) {
+                                            override fun onWriteFinished(pages: Array<PageRange>) {
                                                 descriptor.close()
                                                 generatedPdf = pdfFile
                                                 view.destroy()
