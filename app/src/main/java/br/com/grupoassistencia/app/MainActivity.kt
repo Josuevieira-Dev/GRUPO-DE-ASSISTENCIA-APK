@@ -5,14 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.graphics.pdf.PdfDocument
 import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
-import android.print.PrintAttributes
-import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
-import android.print.PrintManager
-import android.print.PageRange
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -21,6 +15,8 @@ import android.widget.FrameLayout
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.ceil
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -66,48 +62,49 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun generatePdf(html: String, title: String) {
             runOnUiThread {
-                val pdfFile = File(cacheDir, "relatorio_grupo_assistencia.pdf")
                 generatedPdf = null
-                val printView = WebView(context)
-                printView.settings.javaScriptEnabled = false
-                printView.webViewClient = object : WebViewClient() {
+                val pdfView = WebView(context)
+                pdfView.settings.javaScriptEnabled = false
+                pdfView.settings.loadWithOverviewMode = true
+                pdfView.settings.useWideViewPort = true
+                pdfView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        val adapter = view.createPrintDocumentAdapter(title)
-                        val attributes = PrintAttributes.Builder()
-                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                            .setResolution(PrintAttributes.Resolution("pdf", "pdf", 300, 300))
-                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                            .build()
-                        adapter.onLayout(null, attributes, CancellationSignal(),
-                            object : PrintDocumentAdapter.LayoutResultCallback() {
-                                override fun onLayoutFinished(info: PrintDocumentInfo, changed: Boolean) {
-                                    val descriptor = ParcelFileDescriptor.open(
-                                        pdfFile,
-                                        ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_READ_WRITE
-                                    )
-                                    adapter.onWrite(arrayOf(PageRange.ALL_PAGES), descriptor, CancellationSignal(),
-                                        object : PrintDocumentAdapter.WriteResultCallback() {
-                                            override fun onWriteFinished(pages: Array<PageRange>) {
-                                                descriptor.close()
-                                                generatedPdf = pdfFile
-                                                view.destroy()
-                                                webView.evaluateJavascript("window.onPdfReady(true)", null)
-                                            }
-                                            override fun onWriteFailed(error: CharSequence?) {
-                                                descriptor.close()
-                                                view.destroy()
-                                                webView.evaluateJavascript("window.onPdfReady(false)", null)
-                                            }
-                                        })
+                        view.evaluateJavascript("document.documentElement.scrollHeight.toString()") { result ->
+                            try {
+                                val contentHeight = result.trim('"').toInt().coerceAtLeast(1)
+                                val pageWidth = 1190
+                                val pageHeightCss = 1684
+                                val pageCount = ceil(contentHeight.toDouble() / pageHeightCss).toInt().coerceAtLeast(1)
+                                view.measure(
+                                    android.view.View.MeasureSpec.makeMeasureSpec(pageWidth, android.view.View.MeasureSpec.EXACTLY),
+                                    android.view.View.MeasureSpec.makeMeasureSpec(contentHeight, android.view.View.MeasureSpec.EXACTLY)
+                                )
+                                view.layout(0, 0, pageWidth, contentHeight)
+                                val document = PdfDocument()
+                                for (index in 0 until pageCount) {
+                                    val info = PdfDocument.PageInfo.Builder(595, 842, index + 1).create()
+                                    val page = document.startPage(info)
+                                    page.canvas.save()
+                                    page.canvas.scale(0.5f, 0.5f)
+                                    page.canvas.translate(0f, -index * pageHeightCss.toFloat())
+                                    view.draw(page.canvas)
+                                    page.canvas.restore()
+                                    document.finishPage(page)
                                 }
-                                override fun onLayoutFailed(error: CharSequence?) {
-                                    view.destroy()
-                                    webView.evaluateJavascript("window.onPdfReady(false)", null)
-                                }
-                            }, null)
+                                val file = File(cacheDir, "relatorio_grupo_assistencia.pdf")
+                                FileOutputStream(file).use { document.writeTo(it) }
+                                document.close()
+                                generatedPdf = file
+                                view.destroy()
+                                webView.evaluateJavascript("window.onPdfReady(true)", null)
+                            } catch (e: Exception) {
+                                view.destroy()
+                                webView.evaluateJavascript("window.onPdfReady(false)", null)
+                            }
+                        }
                     }
                 }
-                printView.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "UTF-8", null)
+                pdfView.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "UTF-8", null)
             }
         }
 
