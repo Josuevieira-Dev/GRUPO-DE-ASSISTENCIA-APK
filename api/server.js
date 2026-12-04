@@ -12,7 +12,7 @@ for (const key of required) if (!process.env[key]) throw new Error('Missing requ
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: true, methods: ['GET','POST','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'] }));
+app.use(cors({ origin: '*', methods: ['GET','POST','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'] }));
 app.use(express.json({ limit: '32kb' }));
 
 const pool = new Pool({
@@ -122,7 +122,7 @@ app.get('/api/auth/me', requireAuth, async (req,res) => {
   try {
     const r=await pool.query('SELECT id,name,username,role,group_id FROM gga_users WHERE id=$1 AND status=\'approved\'', [req.user.sub]);
     if (!r.rowCount) return res.status(401).json({ error:'Conta não autorizada.' });
-    const u=r.rows[0]; res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id} });
+    const u=r.rows[0]; res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id,groupName:u.group_name} });
   } catch (e) { console.error(e); res.status(503).json({ error:'Falha ao validar sessão.' }); }
 });
 app.get('/api/admin/requests', requireAuth, requireSuper, async (_req,res) => {
