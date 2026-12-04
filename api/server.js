@@ -177,4 +177,4 @@ app.post('/api/admin/groups', requireAuth, requireSuper, async (req,res) => {
 });
 app.use((err,_req,res,_next)=>{ console.error(err); res.status(400).json({error:'Requisição inválida.'}); });
 const port=process.env.PORT || 10000;
-initDb().then(()=>app.listen(port,'0.0.0.0',()=>console.log('API listening on '+port))).catch(err=>{console.error('Database initialization failed:',err.message);process.exit(1)});
+app.listen(port,'0.0.0.0',()=>{console.log('API listening on '+port);initDb().then(()=>console.log('Database schema ready')).catch(err=>console.error('Database initialization failed:',err.message));});
