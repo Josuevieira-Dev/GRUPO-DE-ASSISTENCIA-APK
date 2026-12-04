@@ -149,15 +149,31 @@ app.post('/api/admin/requests/:id/reject', requireAuth, requireSuper, async (req
   } catch (e) { console.error(e); res.status(503).json({ error:'Falha ao recusar cadastro.' }); }
 });
 app.post('/api/admin/groups', requireAuth, requireSuper, async (req,res) => {
-  const name=clean(req.body.name);
+  const name=clean(req.body.name), adminName=clean(req.body.adminName), username=clean(req.body.username), password=String(req.body.password || '');
   if (name.length<2 || name.length>120) return res.status(400).json({ error:'Informe um nome de grupo válido.' });
+  if ((adminName || username || password) && (adminName.length<3 || username.length<3 || password.length<8))
+    return res.status(400).json({ error:'Para criar o administrador do grupo, informe nome, usuário e senha com pelo menos 8 caracteres.' });
+  const client=await pool.connect();
   try {
-    const r=await pool.query('INSERT INTO gga_groups(name) VALUES($1) RETURNING id,name',[name]);
-    res.status(201).json({ group:r.rows[0] });
+    await client.query('BEGIN');
+    const r=await client.query('INSERT INTO gga_groups(name) VALUES($1) RETURNING id,name',[name]);
+    let admin=null;
+    if (adminName && username && password) {
+      const hash=await bcrypt.hash(password,12);
+      const a=await client.query(
+        `INSERT INTO gga_users(group_id,name,username,username_norm,password_hash,role,status)
+         VALUES($1,$2,$3,$4,$5,'group_admin','approved') RETURNING id,name,username`,
+        [r.rows[0].id,adminName,username,norm(username),hash]
+      );
+      admin=a.rows[0];
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ group:r.rows[0], admin });
   } catch(e) {
-    if(e.code==='23505') return res.status(409).json({ error:'Já existe um grupo com esse nome.' });
+    await client.query('ROLLBACK');
+    if(e.code==='23505') return res.status(409).json({ error:'Já existe um grupo ou nome de usuário cadastrado com esses dados.' });
     console.error(e); res.status(503).json({ error:'Não foi possível criar o grupo.' });
-  }
+  } finally { client.release(); }
 });
 app.use((err,_req,res,_next)=>{ console.error(err); res.status(400).json({error:'Requisição inválida.'}); });
 const port=process.env.PORT || 10000;
