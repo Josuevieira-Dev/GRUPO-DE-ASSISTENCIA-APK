@@ -301,27 +301,10 @@ app.patch('/api/group/users/:id', requireAuth, async (req,res) => {
   if(name.length<3 || username.length<3 || (password && password.length<8)) return res.status(400).json({error:'Informe nome e usuário com pelo menos 3 caracteres. A senha, se informada, deve ter pelo menos 8 caracteres.'});
   try {
     const values=[name,username,norm(username),req.params.id];
-    let where = " WHERE id=$4 AND role='member'";
+    let where=" WHERE id=$4 AND role='member'";
     if(req.user.role!=='superadmin'){values.push(req.user.groupId);where+=' AND group_id=$5';}
     let set='name=$1, username=$2, username_norm=$3';
-    if(password){values.push(await bcrypt.hash(password,12));set+=', password_hash=
-  if (req.user.role!=='group_admin' && req.user.role!=='superadmin') return res.status(403).json({error:'Acesso restrito ao administrador do grupo.'});
-  try {
-    const q=req.user.role==='superadmin'
-      ? await pool.query("DELETE FROM gga_users WHERE id=$1 AND role='member' RETURNING id",[req.params.id])
-      : await pool.query("DELETE FROM gga_users WHERE id=$1 AND group_id=$2 AND role='member' RETURNING id",[req.params.id,req.user.groupId]);
-    if(!q.rowCount) return res.status(404).json({error:'Usuário não encontrado.'});
-    res.json({ok:true});
-  } catch(e) { console.error(e); res.status(503).json({error:'Falha ao remover acesso.'}); }
-});
-const webRoot=path.join(__dirname,'..');
-app.get('/',(_req,res)=>res.sendFile(path.join(webRoot,'index.html')));
-for (const file of ['logo.svg','manifest.json','sw.js']) app.get('/'+file,(_req,res)=>res.sendFile(path.join(webRoot,file)));
-
-app.use((err,_req,res,_next)=>{ console.error(err); res.status(400).json({error:'Requisição inválida.'}); });
-const port=process.env.PORT || 10000;
-app.listen(port,'0.0.0.0',()=>{console.log('API listening on '+port);initDb().then(()=>console.log('Database schema ready')).catch(err=>console.error('Database initialization failed:',err.message));});
-+values.length;}
+    if(password){const hash=await bcrypt.hash(password,12);values.push(hash);const passwordIndex=values.length;set+=', password_hash=$'+passwordIndex;}
     const q=await pool.query('UPDATE gga_users SET '+set+where+' RETURNING id,name,username,role,status',values);
     if(!q.rowCount) return res.status(404).json({error:'Usuário não encontrado.'});
     res.json({user:q.rows[0]});
