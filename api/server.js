@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
+const path = require('path');
 
 const required = ['DATABASE_URL', 'JWT_SECRET', 'ADMIN_PASSWORD'];
 for (const key of required) if (!process.env[key]) throw new Error('Missing required environment variable: ' + key);
@@ -46,6 +47,14 @@ async function initDb() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     approved_at TIMESTAMPTZ
   )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS gga_records (
+    id UUID PRIMARY KEY,
+    group_id UUID NOT NULL REFERENCES gga_groups(id) ON DELETE CASCADE,
+    record_type VARCHAR(32) NOT NULL,
+    payload JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await pool.query('CREATE INDEX IF NOT EXISTS gga_records_group_type_idx ON gga_records(group_id, record_type)');
   const username = clean(process.env.ADMIN_USERNAME || 'admin');
   const existing = await pool.query('SELECT id FROM gga_users WHERE username_norm=$1', [norm(username)]);
   if (!existing.rowCount) {
@@ -120,7 +129,7 @@ app.post('/api/auth/login', authLimiter, async (req,res) => {
 });
 app.get('/api/auth/me', requireAuth, async (req,res) => {
   try {
-    const r=await pool.query('SELECT id,name,username,role,group_id FROM gga_users WHERE id=$1 AND status=\'approved\'', [req.user.sub]);
+    const r=await pool.query(`SELECT u.id,u.name,u.username,u.role,u.group_id,g.name AS group_name FROM gga_users u LEFT JOIN gga_groups g ON g.id=u.group_id WHERE u.id=$1 AND u.status='approved'`, [req.user.sub]);
     if (!r.rowCount) return res.status(401).json({ error:'Conta não autorizada.' });
     const u=r.rows[0]; res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id,groupName:u.group_name} });
   } catch (e) { console.error(e); res.status(503).json({ error:'Falha ao validar sessão.' }); }
@@ -175,6 +184,101 @@ app.post('/api/admin/groups', requireAuth, requireSuper, async (req,res) => {
     console.error(e); res.status(503).json({ error:'Não foi possível criar o grupo.' });
   } finally { client.release(); }
 });
+
+const recordTypes = ['members','care','attendance','visits','visitors','serenades','cleaning','workdays'];
+app.get('/api/data', requireAuth, async (req,res) => {
+  try {
+    const isRoot=req.user.role==='superadmin';
+    const groupId=isRoot ? clean(req.query.groupId) : req.user.groupId;
+    let rows;
+    if (isRoot && !groupId) rows=await pool.query('SELECT group_id,record_type,payload FROM gga_records ORDER BY updated_at');
+    else if (groupId) rows=await pool.query('SELECT group_id,record_type,payload FROM gga_records WHERE group_id=$1 ORDER BY updated_at',[groupId]);
+    else return res.json({ data:Object.fromEntries(recordTypes.map(k=>[k,[]])), groups:[] });
+    const data=Object.fromEntries(recordTypes.map(k=>[k,[]]));
+    for (const row of rows.rows) {
+      const item={...row.payload,groupId:row.group_id};
+      if (data[row.record_type]) data[row.record_type].push(item);
+    }
+    const groups= isRoot && !groupId
+      ? (await pool.query('SELECT id,name FROM gga_groups WHERE active=TRUE ORDER BY name')).rows
+      : (await pool.query('SELECT id,name FROM gga_groups WHERE id=$1 AND active=TRUE',[groupId])).rows;
+    res.json({data,groups});
+  } catch(e) { console.error(e); res.status(503).json({error:'Falha ao carregar os dados sincronizados.'}); }
+});
+app.put('/api/data', requireAuth, async (req,res) => {
+  if (!recordTypes.length || !req.body || typeof req.body.data!=='object') return res.status(400).json({error:'Dados inválidos.'});
+  if (req.user.role==='superadmin' && !req.body.scopeGroupId) {
+    // O administrador principal pode sincronizar todos os grupos.
+  } else if (!req.user.groupId && req.user.role!=='superadmin') {
+    return res.status(403).json({error:'Usuário sem grupo vinculado.'});
+  }
+  const scopeGroupId=req.user.role==='superadmin' ? clean(req.body.scopeGroupId) : req.user.groupId;
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (req.user.role==='superadmin' && !scopeGroupId) {
+      await client.query('DELETE FROM gga_records');
+    } else {
+      await client.query('DELETE FROM gga_records WHERE group_id=$1',[scopeGroupId]);
+    }
+    for (const type of recordTypes) {
+      const list=Array.isArray(req.body.data[type]) ? req.body.data[type] : [];
+      for (const item of list) {
+        const groupId=scopeGroupId || item.groupId;
+        if (!groupId || (scopeGroupId && item.groupId && item.groupId!==scopeGroupId)) continue;
+        const id=String(item.id||'');
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) continue;
+        const payload={...item,groupId};
+        await client.query('INSERT INTO gga_records(id,group_id,record_type,payload) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(id) DO UPDATE SET group_id=EXCLUDED.group_id,record_type=EXCLUDED.record_type,payload=EXCLUDED.payload,updated_at=NOW()',[id,groupId,type,JSON.stringify(payload)]);
+      }
+    }
+    await client.query('COMMIT');
+    res.json({ok:true,synced:true});
+  } catch(e) { await client.query('ROLLBACK'); console.error(e); res.status(503).json({error:'Falha ao sincronizar os registros.'}); }
+  finally { client.release(); }
+});
+app.get('/api/admin/groups', requireAuth, requireSuper, async (_req,res) => {
+  try {
+    const r=await pool.query(`SELECT g.id,g.name,u.name AS admin_name,u.username AS admin_username
+      FROM gga_groups g LEFT JOIN gga_users u ON u.group_id=g.id AND u.role='group_admin' AND u.status='approved'
+      WHERE g.active=TRUE ORDER BY g.name`);
+    res.json({groups:r.rows});
+  } catch(e) { console.error(e); res.status(503).json({error:'Falha ao listar grupos.'}); }
+});
+app.get('/api/group/users', requireAuth, async (req,res) => {
+  if (req.user.role==='superadmin') return res.status(400).json({error:'Selecione um grupo para consultar os usuários.'});
+  try {
+    const r=await pool.query(`SELECT id,name,username,role,status,created_at FROM gga_users
+      WHERE group_id=$1 AND status='approved' AND role='member' ORDER BY name`,[req.user.groupId]);
+    res.json({users:r.rows});
+  } catch(e) { console.error(e); res.status(503).json({error:'Falha ao carregar usuários.'}); }
+});
+app.post('/api/group/users', requireAuth, async (req,res) => {
+  if (req.user.role!=='group_admin' && req.user.role!=='superadmin') return res.status(403).json({error:'Acesso restrito ao administrador do grupo.'});
+  const name=clean(req.body.name),username=clean(req.body.username),password=String(req.body.password||'');
+  const groupId=req.user.role==='superadmin'?clean(req.body.groupId):req.user.groupId;
+  if(name.length<3||username.length<3||password.length<8||!groupId) return res.status(400).json({error:'Informe nome, usuário, grupo e senha com pelo menos 8 caracteres.'});
+  try {
+    const hash=await bcrypt.hash(password,12);
+    const r=await pool.query(`INSERT INTO gga_users(group_id,name,username,username_norm,password_hash,role,status)
+      VALUES($1,$2,$3,$4,$5,'member','approved') RETURNING id,name,username,role,status`,[groupId,name,username,norm(username),hash]);
+    res.status(201).json({user:r.rows[0]});
+  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Este usuário já existe.'}); console.error(e); res.status(503).json({error:'Falha ao criar acesso.'}); }
+});
+app.delete('/api/group/users/:id', requireAuth, async (req,res) => {
+  if (req.user.role!=='group_admin' && req.user.role!=='superadmin') return res.status(403).json({error:'Acesso restrito ao administrador do grupo.'});
+  try {
+    const q=req.user.role==='superadmin'
+      ? await pool.query("DELETE FROM gga_users WHERE id=$1 AND role='member' RETURNING id",[req.params.id])
+      : await pool.query("DELETE FROM gga_users WHERE id=$1 AND group_id=$2 AND role='member' RETURNING id",[req.params.id,req.user.groupId]);
+    if(!q.rowCount) return res.status(404).json({error:'Usuário não encontrado.'});
+    res.json({ok:true});
+  } catch(e) { console.error(e); res.status(503).json({error:'Falha ao remover acesso.'}); }
+});
+const webRoot=path.join(__dirname,'..');
+app.get('/',(_req,res)=>res.sendFile(path.join(webRoot,'index.html')));
+for (const file of ['logo.svg','manifest.json','sw.js']) app.get('/'+file,(_req,res)=>res.sendFile(path.join(webRoot,file)));
+
 app.use((err,_req,res,_next)=>{ console.error(err); res.status(400).json({error:'Requisição inválida.'}); });
 const port=process.env.PORT || 10000;
 app.listen(port,'0.0.0.0',()=>{console.log('API listening on '+port);initDb().then(()=>console.log('Database schema ready')).catch(err=>console.error('Database initialization failed:',err.message));});
