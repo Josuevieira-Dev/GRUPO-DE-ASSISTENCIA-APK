@@ -1,6 +1,6 @@
 {
-  "name": "Gestão Grupo de Assistência",
-  "short_name": "Grupo Assistência",
+  "name": "GGA-ICM",
+  "short_name": "GGA-ICM",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f4f7fb",
