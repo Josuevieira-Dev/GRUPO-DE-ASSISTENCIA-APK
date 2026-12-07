@@ -57,14 +57,17 @@ async function initDb() {
   await pool.query('CREATE INDEX IF NOT EXISTS gga_records_group_type_idx ON gga_records(group_id, record_type)');
   const username = clean(process.env.ADMIN_USERNAME || 'admin');
   const existing = await pool.query('SELECT id FROM gga_users WHERE username_norm=$1', [norm(username)]);
+  const initialAdminHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
   if (!existing.rowCount) {
-    const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
     await pool.query(
       `INSERT INTO gga_users(name,username,username_norm,password_hash,role,status)
        VALUES($1,$2,$3,$4,'superadmin','approved')`,
-      ['Administrador Principal', username, norm(username), hash]
+      ['Administrador Principal', username, norm(username), initialAdminHash]
     );
     console.log('Initial principal administrator created.');
+  } else {
+    await pool.query(`UPDATE gga_users SET password_hash=$1 WHERE username_norm=$2 AND role='superadmin'`, [initialAdminHash, norm(username)]);
+    console.log('Principal administrator password synchronized from ADMIN_PASSWORD.');
   }
 }
 
@@ -133,6 +136,16 @@ app.get('/api/auth/me', requireAuth, async (req,res) => {
     if (!r.rowCount) return res.status(401).json({ error:'Conta não autorizada.' });
     const u=r.rows[0]; res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id,groupName:u.group_name} });
   } catch (e) { console.error(e); res.status(503).json({ error:'Falha ao validar sessão.' }); }
+});
+app.post('/api/admin/password', requireAuth, requireSuper, authLimiter, async (req,res) => {
+  const password=String(req.body.password || '');
+  if(password.length<8 || password.length>128) return res.status(400).json({error:'A senha deve ter entre 8 e 128 caracteres.'});
+  try {
+    const hash=await bcrypt.hash(password,12);
+    const r=await pool.query(`UPDATE gga_users SET password_hash=$1 WHERE id=$2 AND role='superadmin' AND status='approved' RETURNING id`,[hash,req.user.sub]);
+    if(!r.rowCount) return res.status(404).json({error:'Administrador principal não encontrado.'});
+    res.json({ok:true,message:'Senha do administrador principal atualizada com segurança.'});
+  } catch(e) { console.error(e); res.status(503).json({error:'Não foi possível atualizar a senha.'}); }
 });
 app.get('/api/admin/requests', requireAuth, requireSuper, async (_req,res) => {
   try {
