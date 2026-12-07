@@ -26,7 +26,7 @@ const pool = new Pool({
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const norm = v => String(v || '').trim().toLocaleLowerCase('pt-BR');
 const clean = v => String(v || '').trim();
-const sign = user => jwt.sign({ sub: user.id, role: user.role, groupId: user.group_id || null, username: user.username }, process.env.JWT_SECRET, { expiresIn: '12h', issuer: 'grupo-assistencia-api' });
+const sign = user => jwt.sign({ sub: user.id, role: user.role, groupId: user.group_id || null, username: user.username }, process.env.JWT_SECRET, { expiresIn: '90d', issuer: 'grupo-assistencia-api' });
 
 async function initDb() {
   await pool.query(`CREATE TABLE IF NOT EXISTS gga_groups (
