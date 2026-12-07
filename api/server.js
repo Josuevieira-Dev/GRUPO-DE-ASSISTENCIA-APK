@@ -220,9 +220,8 @@ app.get('/api/data', requireAuth, async (req,res) => {
 });
 app.put('/api/data', requireAuth, async (req,res) => {
   if (!recordTypes.length || !req.body || typeof req.body.data!=='object') return res.status(400).json({error:'Dados inválidos.'});
-  if (req.user.role==='superadmin' && !req.body.scopeGroupId) {
-    // O administrador principal pode sincronizar todos os grupos.
-  } else if (!req.user.groupId && req.user.role!=='superadmin') {
+  if (req.user.role==='superadmin' && !req.body.scopeGroupId) return res.status(400).json({error:'Selecione um grupo antes de sincronizar.'});
+  if (!req.user.groupId && req.user.role!=='superadmin') {
     return res.status(403).json({error:'Usuário sem grupo vinculado.'});
   }
   const scopeGroupId=req.user.role==='superadmin' ? clean(req.body.scopeGroupId) : req.user.groupId;
