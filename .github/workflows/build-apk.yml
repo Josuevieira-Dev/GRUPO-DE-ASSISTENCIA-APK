@@ -94,3 +94,13 @@ jobs:
           path: app/build/outputs/apk/debug/GGA-ICM.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publicar APK para download no sistema web
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: GGA-ICM — versão mais recente
+          body: APK oficial mais recente do GGA-ICM, compilado automaticamente pelo projeto.
+          files: app/build/outputs/apk/debug/GGA-ICM.apk
+          make_latest: true
+          overwrite_files: true
