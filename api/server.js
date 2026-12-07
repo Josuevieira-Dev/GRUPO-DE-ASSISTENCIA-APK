@@ -57,17 +57,14 @@ async function initDb() {
   await pool.query('CREATE INDEX IF NOT EXISTS gga_records_group_type_idx ON gga_records(group_id, record_type)');
   const username = clean(process.env.ADMIN_USERNAME || 'admin');
   const existing = await pool.query('SELECT id FROM gga_users WHERE username_norm=$1', [norm(username)]);
-  const initialAdminHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
   if (!existing.rowCount) {
+    const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
     await pool.query(
       `INSERT INTO gga_users(name,username,username_norm,password_hash,role,status)
        VALUES($1,$2,$3,$4,'superadmin','approved')`,
-      ['Administrador Principal', username, norm(username), initialAdminHash]
+      ['Administrador Principal', username, norm(username), hash]
     );
     console.log('Initial principal administrator created.');
-  } else {
-    await pool.query(`UPDATE gga_users SET password_hash=$1 WHERE username_norm=$2 AND role='superadmin'`, [initialAdminHash, norm(username)]);
-    console.log('Principal administrator password synchronized from ADMIN_PASSWORD.');
   }
 }
 
