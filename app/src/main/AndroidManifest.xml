@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="Gestão Grupo de Assistência"
+        android:label="GPA-ICM"
         android:icon="@drawable/app_logo"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
