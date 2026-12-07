@@ -246,10 +246,12 @@ app.get('/api/admin/groups', requireAuth, requireSuper, async (_req,res) => {
   } catch(e) { console.error(e); res.status(503).json({error:'Falha ao listar grupos.'}); }
 });
 app.get('/api/group/users', requireAuth, async (req,res) => {
-  if (req.user.role==='superadmin') return res.status(400).json({error:'Selecione um grupo para consultar os usuários.'});
+  if (req.user.role!=='superadmin' && req.user.role!=='group_admin') return res.status(403).json({error:'Acesso restrito ao administrador do grupo.'});
+  const groupId=req.user.role==='superadmin'?clean(req.query.groupId):req.user.groupId;
+  if(!groupId) return res.status(400).json({error:'Selecione um grupo.'});
   try {
     const r=await pool.query(`SELECT id,name,username,role,status,created_at FROM gga_users
-      WHERE group_id=$1 AND status='approved' AND role='member' ORDER BY name`,[req.user.groupId]);
+      WHERE group_id=$1 AND status='approved' AND role='member' ORDER BY name`,[groupId]);
     res.json({users:r.rows});
   } catch(e) { console.error(e); res.status(503).json({error:'Falha ao carregar usuários.'}); }
 });
