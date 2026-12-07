@@ -54,6 +54,8 @@ async function initDb() {
     payload JSONB NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
+  await pool.query('ALTER TABLE gga_groups ADD COLUMN IF NOT EXISTS leader_name VARCHAR(160) NOT NULL DEFAULT \'\'');
+  await pool.query('ALTER TABLE gga_groups ADD COLUMN IF NOT EXISTS assistant_name VARCHAR(160) NOT NULL DEFAULT \'\'');
   await pool.query('CREATE INDEX IF NOT EXISTS gga_records_group_type_idx ON gga_records(group_id, record_type)');
   const username = clean(process.env.ADMIN_USERNAME || 'admin');
   const existing = await pool.query('SELECT id FROM gga_users WHERE username_norm=$1', [norm(username)]);
@@ -115,7 +117,7 @@ app.post('/api/auth/login', authLimiter, async (req,res) => {
   if (!username || !password) return res.status(400).json({ error:'Informe usuário e senha.' });
   try {
     const r=await pool.query(
-      `SELECT u.id,u.name,u.username,u.password_hash,u.role,u.status,u.group_id,g.name AS group_name
+      `SELECT u.id,u.name,u.username,u.password_hash,u.role,u.status,u.group_id,g.name AS group_name,g.active AS group_active
        FROM gga_users u LEFT JOIN gga_groups g ON g.id=u.group_id WHERE u.username_norm=$1`,
       [username]
     );
@@ -123,15 +125,16 @@ app.post('/api/auth/login', authLimiter, async (req,res) => {
     if (!user || !(await bcrypt.compare(password,user.password_hash))) return res.status(401).json({ error:'Usuário ou senha não conferem.' });
     if (user.status==='pending') return res.status(403).json({ error:'Seu cadastro está aguardando aprovação do administrador principal.' });
     if (user.status!=='approved') return res.status(403).json({ error:'Este cadastro não está autorizado.' });
+    if (user.role!=='superadmin' && user.group_id && user.group_active===false) return res.status(403).json({ error:'Este grupo está bloqueado. Procure o administrador principal.' });
     const token=sign(user);
     res.json({ token, user:{ id:user.id,name:user.name,username:user.username,role:user.role,groupId:user.group_id,groupName:user.group_name } });
   } catch (e) { console.error(e); res.status(503).json({ error:'Não foi possível verificar o acesso.' }); }
 });
 app.get('/api/auth/me', requireAuth, async (req,res) => {
   try {
-    const r=await pool.query(`SELECT u.id,u.name,u.username,u.role,u.group_id,g.name AS group_name FROM gga_users u LEFT JOIN gga_groups g ON g.id=u.group_id WHERE u.id=$1 AND u.status='approved'`, [req.user.sub]);
+    const r=await pool.query(`SELECT u.id,u.name,u.username,u.role,u.group_id,g.name AS group_name,g.active AS group_active FROM gga_users u LEFT JOIN gga_groups g ON g.id=u.group_id WHERE u.id=$1 AND u.status='approved'`, [req.user.sub]);
     if (!r.rowCount) return res.status(401).json({ error:'Conta não autorizada.' });
-    const u=r.rows[0]; res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id,groupName:u.group_name} });
+    const u=r.rows[0]; if(u.role!=='superadmin' && u.group_id && u.group_active===false) return res.status(403).json({error:'Este grupo está bloqueado. Procure o administrador principal.'}); res.json({ user:{id:u.id,name:u.name,username:u.username,role:u.role,groupId:u.group_id,groupName:u.group_name} });
   } catch (e) { console.error(e); res.status(503).json({ error:'Falha ao validar sessão.' }); }
 });
 app.post('/api/admin/password', requireAuth, requireSuper, authLimiter, async (req,res) => {
@@ -249,12 +252,28 @@ app.put('/api/data', requireAuth, async (req,res) => {
 });
 app.get('/api/admin/groups', requireAuth, requireSuper, async (_req,res) => {
   try {
-    const r=await pool.query(`SELECT g.id,g.name,u.name AS admin_name,u.username AS admin_username
+    const r=await pool.query(`SELECT g.id,g.name,g.active,g.leader_name,g.assistant_name,u.name AS admin_name,u.username AS admin_username
       FROM gga_groups g LEFT JOIN gga_users u ON u.group_id=g.id AND u.role='group_admin' AND u.status='approved'
-      WHERE g.active=TRUE ORDER BY g.name`);
+      ORDER BY g.name`);
     res.json({groups:r.rows});
   } catch(e) { console.error(e); res.status(503).json({error:'Falha ao listar grupos.'}); }
 });
+
+app.patch('/api/admin/groups/:id', requireAuth, requireSuper, async (req,res) => {
+  const id=clean(req.params.id), name=clean(req.body.name), leader=clean(req.body.leaderName), assistant=clean(req.body.assistantName);
+  if(!id) return res.status(400).json({error:'Grupo inválido.'});
+  if(name.length<2 || name.length>120 || leader.length>160 || assistant.length>160) return res.status(400).json({error:'Confira o nome do grupo, dirigente e assistente.'});
+  try { const r=await pool.query('UPDATE gga_groups SET name=$1,leader_name=$2,assistant_name=$3 WHERE id=$4 RETURNING id,name,active,leader_name,assistant_name',[name,leader,assistant,id]); if(!r.rowCount)return res.status(404).json({error:'Grupo não encontrado.'}); res.json({group:r.rows[0]}); }
+  catch(e){ if(e.code==='23505')return res.status(409).json({error:'Já existe um grupo com esse nome.'}); console.error(e);res.status(503).json({error:'Não foi possível atualizar o grupo.'}); }
+});
+app.patch('/api/admin/groups/:id/status', requireAuth, requireSuper, async (req,res) => {
+  const active=req.body.active===true; try { const r=await pool.query('UPDATE gga_groups SET active=$1 WHERE id=$2 RETURNING id,name,active',[active,clean(req.params.id)]); if(!r.rowCount)return res.status(404).json({error:'Grupo não encontrado.'}); res.json({group:r.rows[0]}); }
+  catch(e){console.error(e);res.status(503).json({error:'Não foi possível alterar o bloqueio do grupo.'});}
+});
+app.delete('/api/admin/groups/:id', requireAuth, requireSuper, async (req,res) => {
+  const client=await pool.connect(); try { await client.query('BEGIN'); const id=clean(req.params.id); const found=await client.query('SELECT id FROM gga_groups WHERE id=$1 FOR UPDATE',[id]); if(!found.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'Grupo não encontrado.'});} await client.query('DELETE FROM gga_records WHERE group_id=$1',[id]); await client.query('DELETE FROM gga_users WHERE group_id=$1',[id]); await client.query('DELETE FROM gga_groups WHERE id=$1',[id]); await client.query('COMMIT'); res.json({ok:true,message:'Grupo e dados vinculados excluídos.'}); } catch(e){await client.query('ROLLBACK');console.error(e);res.status(503).json({error:'Não foi possível excluir o grupo.'});} finally{client.release();}
+});
+
 app.get('/api/group/users', requireAuth, async (req,res) => {
   if (req.user.role!=='superadmin' && req.user.role!=='group_admin') return res.status(403).json({error:'Acesso restrito ao administrador do grupo.'});
   const groupId=req.user.role==='superadmin'?clean(req.query.groupId):req.user.groupId;
